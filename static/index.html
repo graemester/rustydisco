@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>rustydisco</title>
+<link rel="preconnect" href="https://fonts.bunny.net" />
+<link href="https://fonts.bunny.net/css?family=geist:400,500,600,700|geist-mono:400,500" rel="stylesheet" />
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --zinc-100:#f4f4f5;--zinc-200:#e4e4e7;--zinc-300:#d4d4d8;
+  --zinc-400:#a1a1aa;--zinc-500:#71717a;--zinc-600:#52525b;--zinc-700:#3f3f46;
+  --zinc-800:#27272a;--zinc-900:#18181b;--zinc-950:#09090b;
+  --cyan-300:#67e8f9;--cyan-400:#22d3ee;--cyan-500:#06b6d4;
+  --cyan-600:#0891b2;--cyan-900:#164e63;
+  --pink-400:#f472b6;--pink-500:#ec4899;
+  --red-400:#f87171;--amber-400:#fbbf24;
+  --emerald-500:#10b981;
+  --rose-600:#e11d48;--amber-600:#d97706;--emerald-600:#059669;--sky-600:#0284c7;
+  --violet-600:#7c3aed;--orange-600:#ea580c;--teal-600:#0d9488;--indigo-600:#4f46e5;
+}
+html { height: 100%; }
+body {
+  font-family: 'Geist', sans-serif;
+  background: var(--zinc-950); color: var(--zinc-100);
+  min-height: 100%; display: flex; flex-direction: column;
+  -webkit-font-smoothing: antialiased;
+}
+code, pre, .mono { font-family: 'Geist Mono', monospace; }
+button { cursor: pointer; font: inherit; color: inherit; border: none; background: none; }
+input { font: inherit; color: inherit; }
+a { color: inherit; text-decoration: none; }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+input[type=range].vol {
+  -webkit-appearance: none; appearance: none; height: 6px; border-radius: 3px;
+  background: var(--zinc-700); outline: none;
+}
+input[type=range].vol::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%;
+  background: var(--cyan-500); cursor: pointer;
+}
+@keyframes rustydisco-heart {
+  0% { opacity: 1; transform: translateY(0) translateX(0) scale(1); }
+  50% { opacity: 0.8; transform: translateY(-40vh) translateX(calc(var(--drift) * 0.5)) scale(1.1); }
+  100% { opacity: 0; transform: translateY(-90vh) translateX(var(--drift)) scale(0.7); }
+}
+.heart-float {
+  position: absolute; bottom: -3rem; color: var(--pink-500);
+  filter: drop-shadow(0 2px 8px rgba(236,72,153,0.5));
+  animation: rustydisco-heart var(--dur) ease-out var(--delay) forwards;
+  pointer-events: none;
+}
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--zinc-700); border-radius: 3px; }
+.backdrop {
+  position: fixed; inset: 0; z-index: 40; display: flex;
+  align-items: center; justify-content: center;
+  background: rgba(0,0,0,0.7); padding: 1rem;
+}
+.progress-track { height: 4px; border-radius: 2px; background: var(--zinc-800); }
+.progress-fill { height: 4px; border-radius: 2px; background: var(--cyan-500); transition: width 0.4s linear; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<audio id="audio" preload="auto"></audio>
+<div id="hearts" style="position:fixed;inset:0;z-index:30;overflow:hidden;pointer-events:none;"></div>
+
+<script>
+const ADJECTIVES = ['Funky','Groovy','Disco','Jazzy','Smooth','Fluffy','Wobbly','Dazzling','Zesty','Glowing','Sparkly','Vibey','Mellow','Bubbly','Snappy','Cosmic','Neon','Velvet','Lunar','Foxy','Slinky','Wavy','Spicy','Boogie','Glitter','Sneaky','Plush','Punchy','Strobe','Twinkly','Plasma','Sunset','Midnight','Astral'];
+const NOUNS = ['Penguin','Llama','Walrus','Manatee','Otter','Raccoon','Wombat','Capybara','Axolotl','Dolphin','Falcon','Hedgehog','Iguana','Koala','Lemur','Moose','Narwhal','Octopus','Panda','Quokka','Sloth','Unicorn','Robot','Goblin','Wizard','Phantom','Cyborg','Comet','Rebel','Bandit','Mango','Pickle','Donut','Mixtape','Boombox','Vinyl','Synth','Glowstick','Spaceship'];
+const AVATAR_COLORS = ['var(--rose-600)','var(--amber-600)','var(--emerald-600)','var(--sky-600)','var(--violet-600)','var(--orange-600)','var(--teal-600)','var(--indigo-600)'];
+
+function randomName() { return ADJECTIVES[Math.random()*ADJECTIVES.length|0]+' '+NOUNS[Math.random()*NOUNS.length|0]; }
+function hashColor(n) { let h=0; for(let i=0;i<n.length;i++) h=31*h+n.charCodeAt(i)|0; return AVATAR_COLORS[Math.abs(h)%AVATAR_COLORS.length]; }
+function fmtTime(s) { if(!Number.isFinite(s)||s<0) return '0:00'; return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0'); }
+function esc(s) { const d=document.createElement('div'); d.textContent=s; return d.innerHTML; }
+
+const store = {
+  get: k => localStorage.getItem('rustydisco:'+k),
+  set: (k,v) => localStorage.setItem('rustydisco:'+k,v),
+  del: k => localStorage.removeItem('rustydisco:'+k),
+};
+
+function getRoute() {
+  const m = location.pathname.match(/^\/r\/([^/]+)/);
+  return m ? { page:'room', slug:decodeURIComponent(m[1]) } : { page:'home' };
+}
+function navigate(path) { history.pushState(null,'',path); render(); }
+window.addEventListener('popstate', () => render());
+
+let state = {
+  userName:null, room:null, ws:null, clockOffset:0, presence:[],
+  mobileTab:'queue', volume:1, muted:false, needsInteraction:false,
+  quota:null, rateLimitToast:null,
+  discoOpen:false, isAdmin:false, emailCodes:[], knockAvailable:false,
+};
+
+async function render() {
+  const app = document.getElementById('app');
+  try {
+    const res = await fetch('/api/disco/status');
+    const data = await res.json();
+    state.discoOpen = data.open;
+    state.emailCodes = data.emailCodes || [];
+    state.knockAvailable = !!data.knockAvailable;
+  } catch {}
+
+  if (!state.discoOpen) { renderClosed(app); return; }
+
+  const route = getRoute();
+  if (route.page === 'room') {
+    const storedName = store.get('name');
+    if (storedName && state.userName === null) state.userName = storedName;
+    state.isAdmin = !!store.get('adminPassword');
+    if (state.userName) renderRoom(app, route.slug);
+    else renderEntry(app, route.slug);
+  } else {
+    renderHome(app);
+  }
+}
+
+function renderClosed(el) {
+  const adminPw = store.get('adminPassword');
+  state.isAdmin = !!adminPw;
+  const emailStr = state.emailCodes.length > 0 ? String.fromCharCode(...state.emailCodes) : '';
+
+  el.innerHTML = `
+    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:80vh;padding:2rem;text-align:center;">
+      <h1 style="font-size:2.5rem;font-weight:700;letter-spacing:-0.02em;">rustydisco</h1>
+      <p style="color:var(--zinc-500);margin-top:1rem;max-width:24rem;line-height:1.6;">the disco is offline right now</p>
+      <p style="color:var(--zinc-400);margin-top:1.5rem;font-size:0.9375rem;">tell graeme you want to disco</p>
+      <a id="email-link" style="margin-top:0.5rem;color:var(--cyan-400);font-size:0.9375rem;text-decoration:underline;text-underline-offset:3px;"></a>
+      ${state.knockAvailable && !state.isAdmin ? `
+        <button id="knock-btn" style="margin-top:1.5rem;padding:0.625rem 1.5rem;background:var(--cyan-600);border-radius:0.375rem;font-weight:500;font-size:0.9375rem;">knock knock 🎵</button>
+        <p id="knock-msg" style="margin-top:0.5rem;font-size:0.8125rem;color:var(--zinc-500);display:none;"></p>
+      ` : ''}
+      ${state.isAdmin ? `
+        <button id="start-disco-btn" style="margin-top:3rem;padding:0.75rem 2rem;background:var(--cyan-600);border-radius:0.5rem;font-size:1.125rem;font-weight:600;">Start the disco</button>
+      ` : `
+        <div style="margin-top:3rem;">
+          <button id="host-login-toggle" style="color:var(--zinc-600);font-size:0.75rem;text-decoration:underline;text-underline-offset:2px;">host login</button>
+          <div id="host-login-form" style="display:none;margin-top:1rem;">
+            <div style="display:flex;gap:0.5rem;max-width:20rem;margin:0 auto;">
+              <input id="host-pw-input" type="password" placeholder="admin password" style="flex:1;padding:0.5rem 0.75rem;background:var(--zinc-950);border:1px solid var(--zinc-800);border-radius:0.375rem;outline:none;font-size:0.875rem;" />
+              <button id="host-pw-submit" style="padding:0.5rem 1rem;background:var(--cyan-600);border-radius:0.375rem;font-weight:500;font-size:0.875rem;">Go</button>
+            </div>
+            <p id="host-pw-error" style="margin-top:0.5rem;font-size:0.8125rem;color:var(--red-400);display:none;"></p>
+          </div>
+        </div>
+      `}
+    </div>`;
+
+  const emailLink = el.querySelector('#email-link');
+  if (emailLink && emailStr) { emailLink.textContent = emailStr; emailLink.href = 'ma'+'il'+'to:'+emailStr; }
+
+  const knockBtn = el.querySelector('#knock-btn');
+  if (knockBtn) {
+    knockBtn.onclick = async () => {
+      knockBtn.disabled = true; knockBtn.style.opacity = '0.5';
+      const msg = el.querySelector('#knock-msg');
+      try {
+        const res = await fetch('/api/disco/knock', { method:'POST' });
+        const data = await res.json();
+        if (data.sent) { msg.textContent='graeme has been notified!'; msg.style.color='var(--cyan-300)'; msg.style.display=''; knockBtn.textContent='sent ✓'; }
+        else if (data.throttled) { msg.textContent=`easy there — try again in ${data.waitSeconds}s`; msg.style.color='var(--zinc-500)'; msg.style.display=''; setTimeout(()=>{knockBtn.disabled=false;knockBtn.style.opacity='1';msg.style.display='none';},data.waitSeconds*1000); }
+      } catch { msg.textContent='could not send notification'; msg.style.color='var(--red-400)'; msg.style.display=''; knockBtn.disabled=false; knockBtn.style.opacity='1'; }
+    };
+  }
+
+  if (state.isAdmin) {
+    el.querySelector('#start-disco-btn').onclick = async () => {
+      const res = await fetch('/api/disco/open', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:adminPw}) });
+      if (res.ok) { state.discoOpen=true; render(); }
+    };
+  } else {
+    const toggle = el.querySelector('#host-login-toggle');
+    const form = el.querySelector('#host-login-form');
+    if (toggle) toggle.onclick = () => { form.style.display = form.style.display==='none'?'':'none'; const i=el.querySelector('#host-pw-input'); if(i) i.focus(); };
+    const submitHost = el.querySelector('#host-pw-submit');
+    if (submitHost) submitHost.onclick = async () => {
+      const pw = el.querySelector('#host-pw-input').value; if(!pw) return;
+      const res = await fetch('/api/disco/open', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({password:pw}) });
+      if (res.ok) { store.set('adminPassword',pw); state.isAdmin=true; state.discoOpen=true; render(); }
+      else { const err=el.querySelector('#host-pw-error'); err.textContent='Wrong password'; err.style.display=''; }
+    };
+    const pwInput = el.querySelector('#host-pw-input');
+    if (pwInput) pwInput.onkeydown = e => { if(e.key==='Enter') submitHost.click(); };
+  }
+}
+
+function renderDiscoEnded(el) {
+  el.innerHTML = `
+    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:80vh;padding:2rem;text-align:center;">
+      <h1 style="font-size:2.5rem;font-weight:700;letter-spacing:-0.02em;">rustydisco</h1>
+      <p style="color:var(--zinc-400);margin-top:1.5rem;">the disco has ended</p>
+      <p style="color:var(--zinc-500);margin-top:0.5rem;font-size:0.875rem;">thanks for listening</p>
+    </div>`;
+}
+
+function renderHome(el) {
+  el.innerHTML = `
+    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:80vh;padding:2rem;">
+      <h1 style="font-size:2.5rem;font-weight:700;letter-spacing:-0.02em;">rustydisco</h1>
+      <p style="color:var(--zinc-400);margin-top:0.5rem;">shared listening rooms</p>
+      <div style="margin-top:2rem;display:flex;gap:0.5rem;width:100%;max-width:20rem;">
+        <input id="room-input" placeholder="room name" style="flex:1;padding:0.625rem 0.75rem;background:var(--zinc-950);border:1px solid var(--zinc-800);border-radius:0.375rem;outline:none;font-size:0.875rem;" />
+        <button id="room-go" style="padding:0.625rem 1.25rem;background:var(--cyan-600);border-radius:0.375rem;font-weight:500;font-size:0.875rem;">Go</button>
+      </div>
+    </div>`;
+  const input = el.querySelector('#room-input'), go = el.querySelector('#room-go');
+  const submit = () => { const v=input.value.trim().toLowerCase().replace(/[^a-z0-9-]/g,'-').replace(/-+/g,'-'); if(v) navigate('/r/'+v); };
+  go.onclick = submit; input.onkeydown = e => { if(e.key==='Enter') submit(); }; input.focus();
+}
+
+function renderEntry(el, slug) {
+  let name=randomName(), password='', needsPassword=false, authError=null, submitting=false;
+  function draw() {
+    el.innerHTML = `
+      <div style="display:flex;min-height:60vh;align-items:center;justify-content:center;padding:1.5rem;">
+        <form id="entry-form" style="width:100%;max-width:24rem;border:1px solid var(--zinc-800);background:var(--zinc-900);border-radius:0.5rem;padding:1.5rem;">
+          <label style="display:block;font-size:0.875rem;color:var(--zinc-400);">Pick a display name</label>
+          ${!needsPassword?'<p style="margin-top:0.25rem;font-size:0.75rem;color:var(--zinc-500);">Or hit Enter to roll with this one.</p>':''}
+          <div style="margin-top:0.75rem;display:flex;gap:0.5rem;">
+            <input id="name-input" value="${esc(name)}" maxlength="32" style="flex:1;padding:0.625rem 0.75rem;background:var(--zinc-950);border:1px solid var(--zinc-800);border-radius:0.375rem;outline:none;font-size:0.875rem;" />
+            <button type="button" id="reroll" style="padding:0 0.75rem;border:1px solid var(--zinc-800);background:var(--zinc-950);border-radius:0.375rem;font-size:1.125rem;color:var(--zinc-400);">↻</button>
+          </div>
+          ${needsPassword?`<label style="display:block;margin-top:1rem;font-size:0.875rem;color:var(--zinc-400);">Password</label><input id="pw-input" type="password" value="${esc(password)}" style="margin-top:0.5rem;width:100%;padding:0.625rem 0.75rem;background:var(--zinc-950);border:1px solid var(--zinc-800);border-radius:0.375rem;outline:none;font-size:0.875rem;" />`:''}
+          ${authError?`<p style="margin-top:0.75rem;font-size:0.875rem;color:var(--red-400);">${esc(authError)}</p>`:''}
+          <button type="submit" ${submitting?'disabled':''} style="margin-top:1rem;width:100%;padding:0.5rem 1rem;background:var(--cyan-600);border-radius:0.375rem;font-weight:500;opacity:${submitting?'0.5':'1'};">${submitting?'...':'Enter room'}</button>
+        </form>
+      </div>`;
+    const ni=el.querySelector('#name-input'); ni.onfocus=()=>ni.select(); ni.oninput=()=>{name=ni.value;};
+    el.querySelector('#reroll').onclick=()=>{name=randomName();draw();};
+    if(needsPassword){const pi=el.querySelector('#pw-input');pi.oninput=()=>{password=pi.value;};pi.focus();}else ni.focus();
+    el.querySelector('#entry-form').onsubmit=async e=>{
+      e.preventDefault(); const n=name.trim().slice(0,32); if(!n||submitting)return; submitting=true; draw();
+      try{const res=await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n,password:password||undefined})});
+        const data=await res.json();
+        if(data.wrongPassword){needsPassword=true;authError='Wrong password';submitting=false;draw();}
+        else if(data.needsPassword){needsPassword=true;authError=null;submitting=false;draw();}
+        else if(res.ok){store.set('name',n);if(data.admin&&password)store.set('adminPassword',password);state.userName=n;state.isAdmin=!!data.admin;render();}
+        else{authError='Authentication failed';submitting=false;draw();}
+      }catch{authError='Connection error';submitting=false;draw();}
+    };
+  }
+  draw();
+}
+
+let tickInterval=null, driftInterval=null, currentTrackId=null;
+
+function renderRoom(el, slug) { if(state.ws) return drawRoom(el,slug); connectWs(slug); el.innerHTML='<div style="display:flex;align-items:center;justify-content:center;min-height:60vh;color:var(--zinc-500);">Connecting...</div>'; }
+
+function connectWs(slug) {
+  if(state.ws){state.ws.close();state.ws=null;}
+  const proto=location.protocol==='https:'?'wss:':'ws:';
+  const ws=new WebSocket(`${proto}//${location.host}/ws`);
+  state.ws=ws;
+  ws.onopen=()=>{ws.send(JSON.stringify({type:'roomJoin',roomId:slug,userName:state.userName,adminPassword:store.get('adminPassword')||null}));};
+  ws.onmessage=evt=>{handleServerEvent(JSON.parse(evt.data),slug);};
+  ws.onclose=()=>{state.ws=null;state.room=null;clearInterval(tickInterval);clearInterval(driftInterval);setTimeout(()=>{if(getRoute().page==='room')connectWs(slug);},2000);};
+  const sv=store.get('volume'); if(sv!==null) state.volume=Math.max(0,Math.min(1,parseFloat(sv)||1)); state.muted=store.get('muted')==='1'; applyVolume();
+  clearInterval(tickInterval); tickInterval=setInterval(()=>updateProgress(),500);
+  clearInterval(driftInterval); driftInterval=setInterval(()=>correctDrift(),3000);
+  document.removeEventListener('visibilitychange',onVisChange); document.addEventListener('visibilitychange',onVisChange);
+}
+
+function handleServerEvent(msg, slug) {
+  switch(msg.type){
+    case 'roomState': state.clockOffset=msg.playback.serverNow-Date.now(); state.room=msg; state.presence=msg.users||[]; drawRoom(document.getElementById('app'),slug); syncAudio(); break;
+    case 'playbackUpdate': state.clockOffset=msg.serverNow-Date.now(); if(state.room) state.room.playback=msg; syncAudio(); updateNowPlaying(); updateMediaSession(); break;
+    case 'queueUpdate': if(state.room) state.room.queue=msg.queue; updateQueue(); break;
+    case 'chatNew': if(state.room){if(!state.room.messages)state.room.messages=[];state.room.messages.push(msg);if(state.room.messages.length>200)state.room.messages=state.room.messages.slice(-200);} appendChat(msg); break;
+    case 'presenceUpdate': state.presence=msg.users||[]; updatePresence(); break;
+    case 'reactHeart': spawnHearts(); break;
+    case 'quotaStatus': state.quota=msg; updateQuotaIndicator(); if(msg.addedCount<msg.requestedCount){const m=msg.addedCount===0?'Whoa there — slow down. Try again in':`Only ${msg.addedCount} of ${msg.requestedCount} added. Try again in`;showRateLimitToast(m,Date.now()+Math.max(msg.nextAvailableMs,1000));} break;
+    case 'authFail': store.del('adminPassword'); store.del('name'); location.reload(); break;
+    case 'discoEnded': if(state.ws){state.ws.close();state.ws=null;} state.room=null;state.discoOpen=false; const a=document.getElementById('audio'); if(a){a.pause();a.removeAttribute('src');} clearInterval(tickInterval);clearInterval(driftInterval); renderDiscoEnded(document.getElementById('app')); break;
+    case 'discoClosed': state.discoOpen=false; render(); break;
+  }
+}
+
+function emit(type, data={}) { if(!state.ws||state.ws.readyState!==1)return; state.ws.send(JSON.stringify({type,roomId:getRoute().slug,...data})); }
+
+function drawRoom(el, slug) {
+  const r=state.room; if(!r) return;
+  el.innerHTML = `
+    <main style="max-width:72rem;margin:0 auto;width:100%;padding:0.75rem;font-size:0.875rem;">
+      <div style="display:grid;gap:1.5rem;" id="room-grid">
+        <div style="min-width:0;">
+          <header style="display:flex;align-items:flex-start;justify-content:space-between;gap:0.75rem;margin-bottom:1rem;">
+            <div style="min-width:0;flex:1;">
+              <h1 class="truncate" style="font-size:1.25rem;font-weight:600;">${esc(r.name)}</h1>
+              <p class="truncate" style="font-size:0.75rem;color:var(--zinc-500);">hosted by ${esc(r.hostName)} · you are <button id="rename-btn" style="color:var(--zinc-300);text-decoration:underline;text-decoration-style:dotted;text-underline-offset:2px;">${esc(state.userName)}</button><span id="quota-indicator"></span></p>
+            </div>
+            <div style="display:flex;align-items:center;gap:0.5rem;flex-shrink:0;">
+              ${state.isAdmin?`<button id="end-disco-btn" style="padding:0.5rem 0.75rem;border:1px solid var(--red-400);color:var(--red-400);border-radius:0.375rem;font-weight:500;font-size:0.875rem;">End the disco</button><button id="settings-btn" style="padding:0.5rem 0.75rem;border:1px solid var(--zinc-700);background:var(--zinc-900);border-radius:0.375rem;font-size:0.875rem;color:var(--zinc-400);" title="Settings">⚙</button>`:''}
+              <button id="share-btn" style="padding:0.5rem 0.75rem;border:1px solid var(--zinc-700);background:var(--zinc-900);border-radius:0.375rem;font-weight:500;font-size:0.875rem;">Share</button>
+              <button id="add-btn" style="padding:0.5rem 0.75rem;background:var(--cyan-600);border-radius:0.375rem;font-weight:500;font-size:0.875rem;">+ Add</button>
+            </div>
+          </header>
+          <section id="now-playing" style="border:1px solid var(--zinc-800);background:var(--zinc-900);border-radius:0.5rem;padding:1.25rem;margin-bottom:1rem;"></section>
+          <div id="mobile-tabs" style="margin-bottom:1rem;"><div style="display:flex;gap:0.25rem;background:var(--zinc-900);border-radius:0.375rem;padding:0.25rem;font-size:0.875rem;">
+            <button class="tab-btn" data-tab="queue" style="flex:1;padding:0.5rem;border-radius:0.25rem;">Queue (${r.queue?.length||0})</button>
+            <button class="tab-btn" data-tab="chat" style="flex:1;padding:0.5rem;border-radius:0.25rem;">Chat (${r.messages?.length||0})</button>
+          </div></div>
+          <section id="queue-panel" style="border:1px solid var(--zinc-800);background:var(--zinc-900);border-radius:0.5rem;"></section>
+        </div>
+        <aside id="chat-panel" style="display:flex;flex-direction:column;border:1px solid var(--zinc-800);background:var(--zinc-900);border-radius:0.5rem;min-height:500px;max-height:calc(100vh - 3rem);"></aside>
+      </div>
+    </main>
+    <div id="search-modal"></div><div id="rename-modal"></div><div id="settings-modal"></div><div id="interaction-overlay"></div><div id="ratelimit-toast"></div>`;
+
+  const grid=el.querySelector('#room-grid'), mql=window.matchMedia('(min-width:1024px)');
+  function applyGrid(){if(mql.matches){grid.style.gridTemplateColumns='1fr 360px';el.querySelector('#mobile-tabs').style.display='none';el.querySelector('#queue-panel').style.display='';el.querySelector('#chat-panel').style.display='';}else{grid.style.gridTemplateColumns='1fr';el.querySelector('#mobile-tabs').style.display='';updateMobileTab();}}
+  mql.addEventListener('change',applyGrid); applyGrid();
+  el.querySelectorAll('.tab-btn').forEach(btn=>{btn.onclick=()=>{state.mobileTab=btn.dataset.tab;updateMobileTab();updateTabStyle();};}); updateTabStyle();
+  el.querySelector('#rename-btn').onclick=()=>showRenameModal();
+  el.querySelector('#share-btn').onclick=async()=>{try{await navigator.clipboard.writeText(location.href);el.querySelector('#share-btn').textContent='Copied!';setTimeout(()=>{el.querySelector('#share-btn').textContent='Share';},1500);}catch{}};
+  el.querySelector('#add-btn').onclick=()=>showSearchModal();
+  if(state.isAdmin){el.querySelector('#end-disco-btn').onclick=()=>showEndDiscoConfirm();el.querySelector('#settings-btn').onclick=()=>showSettingsModal();}
+  updateNowPlaying(); updateQueue(); updateChat(); updatePresence(); updateQuotaIndicator(); updateMediaSession();
+  if(state.needsInteraction) showInteractionOverlay();
+}
+
+function updateMobileTab(){const q=document.getElementById('queue-panel'),c=document.getElementById('chat-panel');if(!q||!c)return;if(window.matchMedia('(min-width:1024px)').matches)return;q.style.display=state.mobileTab==='queue'?'':'none';c.style.display=state.mobileTab==='chat'?'':'none';}
+function updateTabStyle(){document.querySelectorAll('.tab-btn').forEach(b=>{const a=b.dataset.tab===state.mobileTab;b.style.background=a?'var(--zinc-800)':'transparent';b.style.color=a?'var(--zinc-100)':'var(--zinc-400)';});}
+
+function updateNowPlaying(){
+  const el=document.getElementById('now-playing'); if(!el||!state.room)return; const p=state.room.playback;
+  if(!p||!p.trackId){el.innerHTML='<p style="color:var(--zinc-500);">Queue is empty. Add a track to start.</p>';return;}
+  const pos=calcPosition(p), pct=p.duration>0?(pos/p.duration*100):0;
+  el.innerHTML=`<div style="display:flex;gap:1.25rem;">
+    ${p.coverArt?`<img src="${esc(p.coverArt)}" alt="" style="width:8rem;height:8rem;border-radius:0.375rem;object-fit:cover;flex-shrink:0;" />`:'<div style="width:8rem;height:8rem;border-radius:0.375rem;background:var(--zinc-800);flex-shrink:0;"></div>'}
+    <div style="min-width:0;flex:1;">
+      <p style="font-size:0.75rem;text-transform:uppercase;letter-spacing:0.05em;color:var(--cyan-400);">${p.paused?'Paused':'Now playing'}</p>
+      <h2 class="truncate" style="margin-top:0.25rem;font-size:1.125rem;font-weight:600;">${esc(p.title||'')}</h2>
+      <p class="truncate" style="font-size:0.875rem;color:var(--zinc-400);">${esc(p.artist||'')} — ${esc(p.album||'')}</p>
+      <div class="progress-track" style="margin-top:0.75rem;"><div class="progress-fill" id="progress-fill" style="width:${pct}%;"></div></div>
+      <div style="display:flex;justify-content:space-between;font-size:0.75rem;color:var(--zinc-500);margin-top:0.25rem;"><span id="time-current">${fmtTime(pos)}</span><span>${fmtTime(p.duration)}</span></div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;margin-top:0.75rem;">
+        <button id="pp-btn" style="padding:0.5rem 0.75rem;background:var(--zinc-800);border-radius:0.375rem;font-weight:500;font-size:0.875rem;">${p.paused?'Resume':'Pause'}</button>
+        <button id="skip-btn" style="padding:0.5rem 0.75rem;background:var(--zinc-800);border-radius:0.375rem;font-weight:500;font-size:0.875rem;">Skip</button>
+        <button id="heart-btn" style="padding:0.375rem 0.75rem;background:var(--zinc-800);border-radius:0.375rem;color:var(--pink-400);font-size:1.25rem;" title="Send heart">♥</button>
+        <div style="display:flex;align-items:center;gap:0.5rem;margin-left:auto;">
+          <button id="mute-btn" style="padding:0.375rem 0.75rem;background:var(--zinc-800);border-radius:0.375rem;font-size:0.875rem;">${state.muted?'Unmute':'Mute'}</button>
+          <input type="range" min="0" max="1" step="0.01" value="${state.muted?0:state.volume}" class="vol" id="vol-slider" style="width:8rem;" />
+        </div>
+      </div>
+    </div></div>`;
+  el.querySelector('#pp-btn').onclick=()=>emit(p.paused?'playbackResume':'playbackPause');
+  el.querySelector('#skip-btn').onclick=()=>emit('playbackSkip');
+  el.querySelector('#heart-btn').onclick=()=>emit('reactHeart');
+  el.querySelector('#mute-btn').onclick=()=>{state.muted=!state.muted;store.set('muted',state.muted?'1':'0');applyVolume();updateNowPlaying();};
+  el.querySelector('#vol-slider').oninput=e=>{state.volume=parseFloat(e.target.value);store.set('volume',String(state.volume));if(state.volume>0&&state.muted){state.muted=false;store.set('muted','0');}applyVolume();};
+}
+function updateProgress(){if(!state.room?.playback?.trackId)return;const p=state.room.playback,pos=calcPosition(p),pct=p.duration>0?(pos/p.duration*100):0;const f=document.getElementById('progress-fill'),c=document.getElementById('time-current');if(f)f.style.width=pct+'%';if(c)c.textContent=fmtTime(pos);}
+function calcPosition(p){if(!p.trackId||p.startedAt==null)return 0;const e=p.paused&&p.pausedAt!=null?(p.pausedAt-p.startedAt)/1000:(Date.now()+state.clockOffset-p.startedAt)/1000;return Math.max(0,Math.min(p.duration,e));}
+
+function updateQueue(){
+  const el=document.getElementById('queue-panel'); if(!el||!state.room)return; const q=state.room.queue||[];
+  el.innerHTML=`<header style="border-bottom:1px solid var(--zinc-800);padding:0.75rem 1rem;font-size:0.875rem;font-weight:500;color:var(--zinc-300);">Up next (${q.length})</header>
+    ${q.length===0?'<p style="padding:1rem;color:var(--zinc-500);">Nothing queued.</p>':'<ul style="list-style:none;">'+q.map(t=>`<li style="display:flex;align-items:center;gap:0.75rem;padding:0.75rem 1rem;border-bottom:1px solid var(--zinc-800);">
+      ${t.coverArt?`<img src="${esc(t.coverArt)}" alt="" style="width:2.5rem;height:2.5rem;border-radius:0.25rem;object-fit:cover;flex-shrink:0;" />`:'<div style="width:2.5rem;height:2.5rem;border-radius:0.25rem;background:var(--zinc-800);flex-shrink:0;"></div>'}
+      <div style="min-width:0;flex:1;"><p class="truncate" style="font-weight:500;">${esc(t.title)}</p><p class="truncate" style="font-size:0.75rem;color:var(--zinc-500);">${esc(t.artist)} · ${esc(t.addedBy)}</p></div>
+      <span style="font-size:0.75rem;color:var(--zinc-500);">${fmtTime(t.duration)}</span>
+      <button data-remove="${esc(t.id)}" style="width:2rem;height:2rem;display:flex;align-items:center;justify-content:center;border-radius:0.25rem;color:var(--zinc-500);font-size:1rem;">✕</button></li>`).join('')+'</ul>'}`;
+  el.querySelectorAll('[data-remove]').forEach(b=>{b.onclick=()=>emit('queueRemove',{trackId:b.dataset.remove});});
+  const tb=document.querySelector('.tab-btn[data-tab="queue"]'); if(tb) tb.textContent=`Queue (${q.length})`;
+}
+
+function updateChat(){
+  const el=document.getElementById('chat-panel'); if(!el||!state.room)return; const msgs=state.room.messages||[];
+  el.innerHTML=`<header style="border-bottom:1px solid var(--zinc-800);padding:0.75rem 1rem;font-size:0.875rem;"><div style="display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;">
+    <span style="font-weight:500;color:var(--zinc-300);">Chat</span>
+    <span style="display:flex;align-items:center;gap:0.375rem;font-size:0.75rem;color:var(--zinc-500);"><span style="width:0.5rem;height:0.5rem;border-radius:50%;background:var(--emerald-500);flex-shrink:0;"></span><span id="listener-count">${state.presence.length}</span> listening</span>
+    <span id="presence-avatars" style="display:flex;flex-wrap:wrap;gap:0.25rem;font-size:0.75rem;"></span>
+  </div></header>
+  <div id="chat-messages" style="flex:1;overflow-y:auto;padding:0.75rem 1rem;display:flex;flex-direction:column;gap:0.5rem;">
+    ${msgs.length===0?'<p style="font-size:0.875rem;color:var(--zinc-500);">Say hi.</p>':msgs.map(m=>`<div style="font-size:0.875rem;line-height:1.4;"><span style="font-weight:500;color:var(--cyan-300);">${esc(m.name)}</span> <span style="color:var(--zinc-200);">${esc(m.text)}</span></div>`).join('')}
+  </div>
+  <form id="chat-form" style="border-top:1px solid var(--zinc-800);padding:0.5rem;"><input id="chat-input" placeholder="Type a message" maxlength="1000" style="width:100%;padding:0.625rem 0.75rem;background:var(--zinc-950);border:1px solid var(--zinc-800);border-radius:0.375rem;outline:none;font-size:0.875rem;" /></form>`;
+  const chatBox=el.querySelector('#chat-messages'); chatBox.scrollTop=chatBox.scrollHeight;
+  el.querySelector('#chat-form').onsubmit=e=>{e.preventDefault();const i=el.querySelector('#chat-input'),t=i.value.trim();if(t){emit('chatSend',{text:t});i.value='';}};
+  updatePresence();
+  const tb=document.querySelector('.tab-btn[data-tab="chat"]'); if(tb) tb.textContent=`Chat (${msgs.length})`;
+}
+function appendChat(msg){const c=document.getElementById('chat-messages');if(!c)return;const p=c.querySelector('p');if(p&&p.textContent==='Say hi.')p.remove();const d=document.createElement('div');d.style.cssText='font-size:0.875rem;line-height:1.4;';d.innerHTML=`<span style="font-weight:500;color:var(--cyan-300);">${esc(msg.name)}</span> <span style="color:var(--zinc-200);">${esc(msg.text)}</span>`;c.appendChild(d);c.scrollTop=c.scrollHeight;const tb=document.querySelector('.tab-btn[data-tab="chat"]');if(tb&&state.room?.messages)tb.textContent=`Chat (${state.room.messages.length})`;}
+
+function updatePresence(){
+  const el=document.getElementById('presence-avatars'),ce=document.getElementById('listener-count');if(!el)return;if(ce)ce.textContent=state.presence.length;
+  const compact=state.presence.length>4;
+  el.innerHTML=state.presence.map(name=>{const isSelf=name.trim().toLowerCase()===(state.userName||'').trim().toLowerCase();
+    if(compact){const bg=isSelf?'var(--cyan-600)':hashColor(name);const ring=isSelf?';outline:2px solid var(--cyan-300);outline-offset:1px':'';return `<span title="${esc(name)}" style="display:flex;width:1.5rem;height:1.5rem;align-items:center;justify-content:center;border-radius:50%;font-size:0.6875rem;font-weight:600;text-transform:uppercase;color:white;background:${bg}${ring}">${esc(name.trim().charAt(0))}</span>`;}
+    const st=isSelf?'background:var(--cyan-900);color:var(--cyan-300);padding:0.125rem 0.375rem;border-radius:0.25rem;':'background:var(--zinc-800);color:var(--zinc-300);padding:0.125rem 0.375rem;border-radius:0.25rem;';return `<span style="${st}">${esc(name)}</span>`;}).join('');
+}
+
+function updateQuotaIndicator(){const el=document.getElementById('quota-indicator');if(!el)return;const q=state.quota;if(!q||(q.remaining5m>2&&q.remaining1h>5)){el.innerHTML='';return;}if(q.remaining5m===0)el.innerHTML='<span style="color:var(--amber-400);"> · queue limit reached</span>';else{const w=q.remaining5m===1?'track':'tracks';el.innerHTML=`<span style="color:var(--amber-400);"> · ${q.remaining5m} ${w} left</span>`;}}
+
+let toastInterval=null;
+function showRateLimitToast(message,until){state.rateLimitToast={message,until};clearInterval(toastInterval);toastInterval=setInterval(()=>drawToast(),500);drawToast();}
+function drawToast(){const el=document.getElementById('ratelimit-toast');if(!el||!state.rateLimitToast){clearInterval(toastInterval);return;}const rem=Math.max(0,state.rateLimitToast.until-Date.now());if(rem<=0){el.innerHTML='';state.rateLimitToast=null;clearInterval(toastInterval);return;}const s=Math.ceil(rem/1000),m=Math.floor(s/60),ss=s%60,ts=m>0?`${m}:${String(ss).padStart(2,'0')}`:`${s}s`;el.innerHTML=`<div style="position:fixed;bottom:1.5rem;left:50%;transform:translateX(-50%);z-index:40;display:flex;align-items:center;gap:0.75rem;max-width:24rem;padding:0.75rem 1rem;border:1px solid rgba(180,83,9,0.6);background:rgba(69,26,3,0.9);border-radius:0.5rem;font-size:0.875rem;color:var(--zinc-100);backdrop-filter:blur(8px);"><span>${esc(state.rateLimitToast.message)} <strong style="font-variant-numeric:tabular-nums;">${ts}</strong></span><button id="toast-dismiss" style="margin-left:auto;color:var(--amber-400);font-size:1rem;">✕</button></div>`;el.querySelector('#toast-dismiss').onclick=()=>{state.rateLimitToast=null;el.innerHTML='';clearInterval(toastInterval);};}
+
+function showSearchModal(){
+  let tab='tracks',query='',results=[],playlists=null,searching=false,debounceTimer=null;
+  function draw(){
+    const el=document.getElementById('search-modal');
+    el.innerHTML=`<div class="backdrop" id="search-backdrop"><div onclick="event.stopPropagation()" style="width:100%;max-width:40rem;background:var(--zinc-900);border:1px solid var(--zinc-800);border-radius:0.5rem;display:flex;flex-direction:column;max-height:80vh;">
+      <div style="display:flex;flex-direction:column;padding:1rem;">
+        <div style="display:flex;gap:0.25rem;background:var(--zinc-950);border-radius:0.375rem;padding:0.25rem;margin-bottom:0.75rem;">
+          <button class="stab" data-tab="tracks" style="flex:1;padding:0.5rem;border-radius:0.25rem;font-size:0.875rem;">Tracks</button>
+          <button class="stab" data-tab="playlists" style="flex:1;padding:0.5rem;border-radius:0.25rem;font-size:0.875rem;">Playlists</button></div>
+        ${tab==='tracks'?`<input id="search-input" placeholder="Search artists, albums, songs..." value="${esc(query)}" style="width:100%;padding:0.625rem 0.75rem;background:var(--zinc-950);border:1px solid var(--zinc-800);border-radius:0.375rem;outline:none;font-size:0.875rem;" />`:''}
+      </div>
+      <div style="flex:1;overflow-y:auto;padding:0 1rem 1rem;">${tab==='tracks'?renderTR():renderPR()}</div>
+    </div></div>`;
+    el.querySelector('#search-backdrop').onclick=()=>{el.innerHTML='';};
+    el.querySelectorAll('.stab').forEach(b=>{const a=b.dataset.tab===tab;b.style.background=a?'var(--zinc-800)':'transparent';b.style.color=a?'var(--zinc-100)':'var(--zinc-400)';b.onclick=e=>{e.stopPropagation();tab=b.dataset.tab;if(tab==='playlists'&&playlists===null)fetchPL();draw();};});
+    if(tab==='tracks'){const i=el.querySelector('#search-input');i.focus();i.oninput=()=>{query=i.value;clearTimeout(debounceTimer);debounceTimer=setTimeout(()=>searchTR(),250);};}
+    el.querySelectorAll('[data-pick-track]').forEach(b=>{b.onclick=e=>{e.stopPropagation();emit('queueAdd',{trackId:b.dataset.pickTrack});el.innerHTML='';};});
+    el.querySelectorAll('[data-pick-playlist]').forEach(b=>{b.onclick=e=>{e.stopPropagation();emit('queueAddPlaylist',{playlistId:b.dataset.pickPlaylist});el.innerHTML='';};});
+  }
+  function renderTR(){if(searching)return'<p style="padding:0.5rem;color:var(--zinc-500);">Searching...</p>';if(query&&results.length===0)return'<p style="padding:0.5rem;color:var(--zinc-500);">No results.</p>';return results.map(t=>`<button data-pick-track="${esc(t.id)}" style="display:flex;align-items:center;gap:0.75rem;width:100%;padding:0.75rem 0.5rem;text-align:left;border-bottom:1px solid var(--zinc-800);">${t.coverArt?`<img src="${esc(t.coverArt)}" alt="" style="width:2.75rem;height:2.75rem;border-radius:0.25rem;object-fit:cover;flex-shrink:0;" />`:'<div style="width:2.75rem;height:2.75rem;border-radius:0.25rem;background:var(--zinc-800);flex-shrink:0;"></div>'}<div style="min-width:0;flex:1;"><p class="truncate" style="font-weight:500;">${esc(t.title)}</p><p class="truncate" style="font-size:0.75rem;color:var(--zinc-500);">${esc(t.artist)} — ${esc(t.album)}</p></div><span style="font-size:0.75rem;color:var(--zinc-500);">${fmtTime(t.duration)}</span></button>`).join('');}
+  function renderPR(){if(playlists===null)return'<p style="padding:0.5rem;color:var(--zinc-500);">Loading playlists...</p>';if(playlists.length===0)return'<p style="padding:0.5rem;color:var(--zinc-500);">No playlists found.</p>';return playlists.map(p=>`<button data-pick-playlist="${esc(p.id)}" style="display:flex;align-items:center;gap:0.75rem;width:100%;padding:0.75rem 0.5rem;text-align:left;border-bottom:1px solid var(--zinc-800);">${p.coverArt?`<img src="${esc(p.coverArt)}" alt="" style="width:2.75rem;height:2.75rem;border-radius:0.25rem;object-fit:cover;flex-shrink:0;" />`:'<div style="width:2.75rem;height:2.75rem;border-radius:0.25rem;background:var(--zinc-800);flex-shrink:0;"></div>'}<div style="min-width:0;flex:1;"><p class="truncate" style="font-weight:500;">${esc(p.name)}</p><p class="truncate" style="font-size:0.75rem;color:var(--zinc-500);">${p.songCount} tracks · ${fmtTime(p.duration)}${p.owner?` · by ${esc(p.owner)}`:''}</p></div><span style="font-size:0.75rem;color:var(--zinc-500);">Queue all</span></button>`).join('');}
+  async function searchTR(){if(!query.trim()){results=[];draw();return;}searching=true;draw();try{const r=await fetch('/api/search?q='+encodeURIComponent(query));results=await r.json();}catch{results=[];}searching=false;draw();}
+  async function fetchPL(){try{const r=await fetch('/api/playlists');playlists=await r.json();}catch{playlists=[];}draw();}
+  draw();
+}
+
+function showRenameModal(){
+  let name=state.userName||'',password='',needsPassword=false,authError=null,submitting=false;
+  function draw(){
+    const el=document.getElementById('rename-modal');
+    el.innerHTML=`<div class="backdrop" id="rename-backdrop"><form id="rename-form" onclick="event.stopPropagation()" style="width:100%;max-width:24rem;border:1px solid var(--zinc-800);background:var(--zinc-900);border-radius:0.5rem;padding:1.5rem;">
+      <label style="display:block;font-size:0.875rem;color:var(--zinc-400);">Change display name</label>
+      <div style="margin-top:0.75rem;display:flex;gap:0.5rem;"><input id="rn-input" value="${esc(name)}" maxlength="32" style="flex:1;padding:0.625rem 0.75rem;background:var(--zinc-950);border:1px solid var(--zinc-800);border-radius:0.375rem;outline:none;font-size:0.875rem;" /><button type="button" id="rn-reroll" style="padding:0 0.75rem;border:1px solid var(--zinc-800);background:var(--zinc-950);border-radius:0.375rem;font-size:1.125rem;color:var(--zinc-400);">↻</button></div>
+      ${needsPassword?`<label style="display:block;margin-top:1rem;font-size:0.875rem;color:var(--zinc-400);">Password</label><input id="rn-pw" type="password" value="${esc(password)}" style="margin-top:0.5rem;width:100%;padding:0.625rem 0.75rem;background:var(--zinc-950);border:1px solid var(--zinc-800);border-radius:0.375rem;outline:none;font-size:0.875rem;" />`:''}
+      ${authError?`<p style="margin-top:0.75rem;font-size:0.875rem;color:var(--red-400);">${esc(authError)}</p>`:''}
+      <div style="margin-top:1rem;display:flex;gap:0.5rem;"><button type="button" id="rn-cancel" style="flex:1;padding:0.5rem 1rem;border:1px solid var(--zinc-700);background:var(--zinc-800);border-radius:0.375rem;font-weight:500;">Cancel</button><button type="submit" ${submitting?'disabled':''} style="flex:1;padding:0.5rem 1rem;background:var(--cyan-600);border-radius:0.375rem;font-weight:500;opacity:${submitting?'0.5':'1'};">${submitting?'...':'Save'}</button></div>
+    </form></div>`;
+    el.querySelector('#rename-backdrop').onclick=close; el.querySelector('#rn-cancel').onclick=close;
+    el.querySelector('#rn-reroll').onclick=()=>{name=randomName();draw();};
+    const i=el.querySelector('#rn-input');i.onfocus=()=>i.select();i.oninput=()=>{name=i.value;};
+    if(needsPassword){const pw=el.querySelector('#rn-pw');pw.oninput=()=>{password=pw.value;};pw.focus();}else i.focus();
+    el.querySelector('#rename-form').onsubmit=async e=>{e.preventDefault();const n=name.trim().slice(0,32);if(!n||submitting)return;submitting=true;draw();
+      try{const res=await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:n,password:password||undefined})});const data=await res.json();
+        if(data.wrongPassword){needsPassword=true;authError='Wrong password';submitting=false;draw();}
+        else if(data.needsPassword){needsPassword=true;authError=null;submitting=false;draw();}
+        else if(res.ok){store.set('name',n);if(data.admin&&password)store.set('adminPassword',password);state.userName=n;emit('userRename',{newName:n,password:password||null});close();const btn=document.getElementById('rename-btn');if(btn)btn.textContent=n;}
+        else{authError='Authentication failed';submitting=false;draw();}
+      }catch{authError='Connection error';submitting=false;draw();}};
+  }
+  function close(){document.getElementById('rename-modal').innerHTML='';}
+  draw();
+}
+
+function showEndDiscoConfirm(){
+  const el=document.getElementById('settings-modal');
+  el.innerHTML=`<div class="backdrop" id="end-disco-backdrop"><div onclick="event.stopPropagation()" style="width:100%;max-width:24rem;border:1px solid var(--zinc-800);background:var(--zinc-900);border-radius:0.5rem;padding:1.5rem;text-align:center;">
+    <p style="font-size:1rem;font-weight:500;">End the disco?</p>
+    <p style="margin-top:0.5rem;font-size:0.875rem;color:var(--zinc-400);">Playback stops for everyone. The queue is cleared.</p>
+    <div style="margin-top:1.5rem;display:flex;gap:0.5rem;">
+      <button id="end-cancel" style="flex:1;padding:0.5rem 1rem;border:1px solid var(--zinc-700);background:var(--zinc-800);border-radius:0.375rem;font-weight:500;">Cancel</button>
+      <button id="end-confirm" style="flex:1;padding:0.5rem 1rem;background:var(--red-400);color:var(--zinc-950);border-radius:0.375rem;font-weight:600;">End it</button></div></div></div>`;
+  el.querySelector('#end-disco-backdrop').onclick=()=>{el.innerHTML='';};
+  el.querySelector('#end-cancel').onclick=()=>{el.innerHTML='';};
+  el.querySelector('#end-confirm').onclick=async()=>{const pw=store.get('adminPassword');const res=await fetch('/api/disco/close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})});if(res.ok)el.innerHTML='';};
+}
+
+function showSettingsModal(){
+  const el=document.getElementById('settings-modal');
+  const emailStr=state.emailCodes.length>0?String.fromCharCode(...state.emailCodes):'';
+  el.innerHTML=`<div class="backdrop" id="settings-backdrop"><div onclick="event.stopPropagation()" style="width:100%;max-width:24rem;border:1px solid var(--zinc-800);background:var(--zinc-900);border-radius:0.5rem;padding:1.5rem;">
+    <p style="font-size:1rem;font-weight:500;margin-bottom:1rem;">Settings</p>
+    <label style="display:block;font-size:0.875rem;color:var(--zinc-400);">Contact email</label>
+    <p style="font-size:0.75rem;color:var(--zinc-500);margin-top:0.25rem;">Shown on the closed page.</p>
+    <input id="settings-email" value="${esc(emailStr)}" style="margin-top:0.5rem;width:100%;padding:0.5rem 0.75rem;background:var(--zinc-950);border:1px solid var(--zinc-800);border-radius:0.375rem;outline:none;font-size:0.875rem;" />
+    <p id="settings-msg" style="margin-top:0.5rem;font-size:0.8125rem;color:var(--emerald-500);display:none;"></p>
+    <div style="margin-top:1rem;display:flex;gap:0.5rem;">
+      <button id="settings-close" style="flex:1;padding:0.5rem 1rem;border:1px solid var(--zinc-700);background:var(--zinc-800);border-radius:0.375rem;font-weight:500;">Close</button>
+      <button id="settings-save" style="flex:1;padding:0.5rem 1rem;background:var(--cyan-600);border-radius:0.375rem;font-weight:500;">Save</button></div></div></div>`;
+  el.querySelector('#settings-backdrop').onclick=()=>{el.innerHTML='';};
+  el.querySelector('#settings-close').onclick=()=>{el.innerHTML='';};
+  el.querySelector('#settings-save').onclick=async()=>{const email=el.querySelector('#settings-email').value.trim();if(!email)return;const pw=store.get('adminPassword');const res=await fetch('/api/disco/contact',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw,email})});if(res.ok){state.emailCodes=Array.from(email).map(c=>c.charCodeAt(0));const msg=el.querySelector('#settings-msg');msg.textContent='Saved';msg.style.display='';setTimeout(()=>{el.innerHTML='';},800);}};
+}
+
+// --- Audio ---
+function syncAudio(){const audio=document.getElementById('audio');if(!audio||!state.room)return;const p=state.room.playback;if(!p||!p.trackId){audio.pause();audio.removeAttribute('src');audio.load();currentTrackId=null;return;}if(currentTrackId!==p.trackId){currentTrackId=p.trackId;audio.src='/api/stream/'+encodeURIComponent(p.trackId);audio.load();}if(p.paused){audio.pause();}else if(p.startedAt!=null){const t=(Date.now()+state.clockOffset-p.startedAt)/1000;if(Number.isFinite(t)&&Math.abs(audio.currentTime-t)>0.6)try{audio.currentTime=Math.max(0,t);}catch{}const pr=audio.play();if(pr&&typeof pr.catch==='function')pr.catch(()=>{state.needsInteraction=true;showInteractionOverlay();});}}
+function correctDrift(){const audio=document.getElementById('audio');if(!audio||!state.room?.playback)return;const p=state.room.playback;if(!p.trackId||p.paused||p.startedAt==null)return;const t=(Date.now()+state.clockOffset-p.startedAt)/1000;if(Number.isFinite(t)&&Math.abs(audio.currentTime-t)>0.6)try{audio.currentTime=Math.max(0,t);}catch{}if(audio.paused||audio.ended)audio.play().catch(()=>{});}
+function applyVolume(){const a=document.getElementById('audio');if(!a)return;a.volume=state.volume;a.muted=state.muted;}
+function onVisChange(){if(document.visibilityState!=='visible')return;const audio=document.getElementById('audio'),p=state.room?.playback;if(!audio||!p?.trackId||p.paused)return;if(audio.paused||audio.ended||audio.error){audio.load();audio.addEventListener('loadedmetadata',function h(){if(p.startedAt!=null){const t=(Date.now()+state.clockOffset-p.startedAt)/1000;try{audio.currentTime=Math.max(0,t);}catch{}}audio.play().catch(()=>{});audio.removeEventListener('loadedmetadata',h);});}}
+
+document.getElementById('audio').addEventListener('ended',()=>{if(currentTrackId)emit('playbackTrackEnded',{trackId:currentTrackId});});
+document.getElementById('audio').addEventListener('error',()=>{if(currentTrackId&&state.room?.playback?.trackId)setTimeout(()=>{const a=document.getElementById('audio');a.load();a.play().catch(()=>{});},1000);});
+
+function showInteractionOverlay(){const el=document.getElementById('interaction-overlay');if(!el)return;el.innerHTML=`<div style="position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.7);"><button id="interact-btn" style="padding:1rem 1.5rem;background:var(--cyan-600);border-radius:0.5rem;font-size:1.125rem;font-weight:500;">▶ Tap to listen</button></div>`;el.querySelector('#interact-btn').onclick=()=>{document.getElementById('audio').play().then(()=>{state.needsInteraction=false;el.innerHTML='';}).catch(()=>{});};}
+function spawnHearts(){const c=document.getElementById('hearts');for(let i=0;i<16;i++){const h=document.createElement('div');h.className='heart-float';const s=1.2+Math.random()*1.6;h.style.cssText=`left:${Math.random()*100}vw;width:${s}rem;height:${s}rem;--drift:${(Math.random()-0.5)*160}px;--dur:${2400+Math.random()*1400}ms;--delay:${Math.random()*500}ms;`;h.textContent='♥';c.appendChild(h);setTimeout(()=>h.remove(),5000);}}
+
+function updateMediaSession(){if(!('mediaSession' in navigator))return;const ms=navigator.mediaSession,p=state.room?.playback;if(!p||!p.trackId){ms.metadata=null;ms.playbackState='none';return;}
+  const artwork=p.coverArt?[{src:new URL(p.coverArt,location.origin).toString(),sizes:'512x512',type:'image/webp'}]:[];
+  ms.metadata=new MediaMetadata({title:p.title||'',artist:p.artist||'',album:p.album||'',artwork});ms.playbackState=p.paused?'paused':'playing';
+  if(p.duration>0&&p.startedAt!=null){const pos=(Date.now()+state.clockOffset-p.startedAt)/1000;try{ms.setPositionState({duration:p.duration,playbackRate:1,position:Math.max(0,Math.min(p.duration,pos))});}catch{}}
+  ms.setActionHandler('play',()=>emit('playbackResume'));ms.setActionHandler('pause',()=>emit('playbackPause'));ms.setActionHandler('nexttrack',()=>emit('playbackSkip'));ms.setActionHandler('previoustrack',null);ms.setActionHandler('seekto',null);}
+
+render();
+</script>
+</body>
+</html>

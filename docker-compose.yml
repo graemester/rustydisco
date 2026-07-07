@@ -1,0 +1,16 @@
+services:
+  rustydisco:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3080:3080"
+    environment:
+      - PORT=3080
+      - NAVIDROME_URL=${NAVIDROME_URL:-http://localhost:4533}
+      - NAVIDROME_USER=${NAVIDROME_USER:-admin}
+      - NAVIDROME_PASSWORD=${NAVIDROME_PASSWORD}
+      - RUSTYDISCO_ADMIN_PASSWORD=${RUSTYDISCO_ADMIN_PASSWORD:-}
+      - RUSTYDISCO_CONTACT_EMAIL=${RUSTYDISCO_CONTACT_EMAIL:-}
+      - RUSTYDISCO_NTFY_URL=${RUSTYDISCO_NTFY_URL:-https://ntfy.sh}
+      - RUSTYDISCO_NTFY_TOPIC=${RUSTYDISCO_NTFY_TOPIC:-}
+      - STATIC_DIR=/app/static

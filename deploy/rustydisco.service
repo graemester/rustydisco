@@ -1,0 +1,15 @@
+[Unit]
+Description=rustydisco
+After=network.target
+
+[Service]
+Type=simple
+User=ged
+WorkingDirectory=/opt/rustydisco
+ExecStart=/opt/rustydisco/rustydisco
+EnvironmentFile=/opt/rustydisco/.env
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
